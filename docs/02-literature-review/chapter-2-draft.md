@@ -200,7 +200,7 @@ Overall scores can also hide damage, so the stronger studies report how many ori
 
 Existing recognition systems fall into three groups with respect to Amharic. General-purpose open-source OCR systems can be fine-tuned for Amharic: the Fidel benchmark evaluated DocTR’s models, Surya OCR and others on Amharic, and found that Surya without fine-tuning for Amharic had error rates above 100%, while the fine-tuned systems reached the error rates discussed in Section 2.7.2 [1]. Established engines such as Tesseract and ABBYY FineReader appear as baselines in correction studies on printed text [15], [16], [17], [18]. On-device recognition services built into phone platforms differ in script support: Google ML Kit’s current text recognition supports Chinese, Devanagari, Japanese, Korean and Latin scripts [3], and the Huawei ML Kit service used by ScanNote is not described as supporting Amharic [21].
 
-To check how available tools handle Amharic, the group tested four tools on 23 November 2026: the mobile app Ethio OCR: Scan & Translate (version 1.1.5), Google Lens, Google Drive OCR and the OCR.space API (Engine 3). The samples were one photographed page of printed Amharic and the same paragraph copied by hand, photographed with a Samsung SM-M156B phone. Three tools produced readable text from the printed page, so printed Amharic is already served by existing tools. None produced usable text from the handwritten sample; OCR.space recognized only the beginning of the handwritten paragraph. With one writer, one phone and two samples, this check indicates the problem rather than measuring it. The sample images, reference text and outputs are included in an appendix.
+To check how available tools handle Amharic, the group tested four tools on 23 November 2026: the mobile app Ethio OCR: Scan & Translate (version 1.1.5), Google Lens, Google Drive OCR and the OCR.space API (Engine 3). The samples were one photographed page of printed Amharic and the same paragraph copied by hand, photographed with a Samsung SM-M156B phone. Three tools produced readable text from the printed page, so printed Amharic is already served by existing tools. None produced usable text from the handwritten sample; OCR.space recognized only the beginning of the handwritten paragraph. With one writer, one phone and two samples, this check indicates the problem rather than measuring it. The sample images, reference text and outputs are given in the appendix at the end of this chapter.
 
 ### 2.7.2 Related Research on Amharic and Ethiopic Script Recognition
 
@@ -331,3 +331,88 @@ The project responds by combining handwritten Amharic recognition, NLP-based cor
 [21] W. S. Hoh, N. S. I. Mohamad Azizi, B. L. Ong, S.-K. Yoon, and Q. Ma, “ScanNote: A mobile application for enhanced text recognition and digital note-taking using machine learning-driven optical character recognition (OCR),” *J. Adv. Res. Des.*, vol. 124, no. 1, pp. 77–89, 2025, doi: 10.37934/ard.124.1.7789.
 
 [22] M. Tat and B. Takgil, “Automated expiration date extraction from official documents: A real-time OCR-based mobile system,” *GU J. Sci., Part A*, vol. 13, no. 3, pp. 1200–1223, 2026, doi: 10.54287/gujsa.1964635.
+
+## Appendix: Test of Existing OCR Tools on Amharic Samples
+
+This appendix gives the samples, reference text, settings and outputs of the tool test described in Section 2.7.1. The test was carried out by Maryamawit Lemma on 23 November 2026.
+
+### A.1 Samples and Reference Text
+
+Two photographs were taken with a Samsung SM-M156B phone. The printed sample is a page of the Constitution of the Federal Democratic Republic of Ethiopia containing the heading and paragraph of Article 4 (Figure A.1). The handwritten sample is the same text copied by hand with a pen on ruled paper (Figure A.2). Both photographs were taken sideways and rotated upright before upload, and the same two files were given to every tool.
+
+![Figure A.1: Printed sample: Article 4 of the Constitution of the Federal Democratic Republic of Ethiopia](appendix-figures/printed_page.jpg)
+
+**Figure A.1:** Printed sample: Article 4 of the Constitution of the Federal Democratic Republic of Ethiopia
+
+![Figure A.2: Handwritten sample: the same text copied by hand on ruled paper](appendix-figures/handwritten_copy.jpg)
+
+**Figure A.2:** Handwritten sample: the same text copied by hand on ruled paper
+
+The following text was typed from the printed page and used as the reference for both samples:
+
+```
+አንቀጽ ፬
+የኢትዮጵያ ብሔራዊ መዝሙር
+የኢትዮጵያ ብሔራዊ መዝሙር የሕገ መንግሥቱን ዓላማዎችና የኢትዮጵያ ሕዝቦች በዴሞክራሲ ሥርዓት አብረው ለመኖር ያላቸውን እምነት፣ እንዲሁም የወደፊት የጋራ ዕድላቸውን የሚያንጸባርቅ ሆኖ በሕግ ይወሰናል።
+```
+
+### A.2 Tools, Settings and Results
+
+Four tools were tested: the mobile app Ethio OCR: Scan & Translate (version 1.1.5); Google Lens; Google Drive, by opening each image with Google Docs; and the OCR.space API with OCR Engine 3 and the language set to automatic detection. Each output was compared with the reference text and rated with one of four labels: readable (a few edits needed), partly readable (many edits needed), unusable (output unrelated to the text) and no output (no text could be selected). Table A.1 summarizes the results.
+
+**Table A.1:** Results of the tool test on the printed and handwritten samples
+
+| Tool | Version or setting | Printed sample | Handwritten sample | Internet needed |
+|---|---|---|---|---|
+| Ethio OCR: Scan & Translate | Version 1.1.5 | Readable, with some recognition errors | Unusable | No |
+| Google Lens | — | Readable; text could be selected and copied | No output | Yes |
+| Google Drive | Open with Google Docs | Readable; close match to the reference | Unusable | Yes |
+| OCR.space API | OCR Engine 3; language automatic | Unusable; unrelated Amharic text | Partly readable; only the beginning matched | Yes |
+
+### A.3 Outputs
+
+**Google Drive, printed sample.** The text extracted by Google Docs was:
+
+```
+TIA:: ፡፡ ዝርዝሩን
+በየራሳቸው ምክር ቤት ይወስናሉ፡፡
+አንቀጽ ፬
+የኢትዮጵያ ብሔራዊ መዝሙር
+የኢትዮጵያ ብሔራዊ መዝሙር የሕገ
+መንግሥቱን
+ዓላማዎችና የኢትዮጵያ ሕዝቦች
+በዴሞክራሲ
+ሥርዓት አብረው ለመኖር ያላቸውን
+እምነት
+እንዲሁም የወደፊት የጋራ ዕድላቸውን
+የሚያን ጸባርቅ ሆኖ በሕግ ይወሰናል፡፡
+7
+```
+
+The first two lines come from the end of the preceding article, which is visible at the top of the photograph. Apart from line breaks, the output differs from the reference text in three places: the comma after እምነት is missing, የሚያንጸባርቅ is split into two words, and the full stop ። is returned as two word separators (፡፡).
+
+**Google Drive, handwritten sample.** The text extracted by Google Docs was:
+
+```
+узфдо
+PRAPAS TINOL
+Paypas плюйся понос руда
+возамин з да79079
+издочу і ззян до розявон
+рои оятса-з ра233 дохор
+PS Ponsol
+```
+
+The output contains no Amharic characters.
+
+**OCR.space, printed sample.** Figure A.3 shows the request settings and the text returned by the API (the ParsedText field of the response, wrapped to fit the page). Only the heading አንቀጽ ፬ and the page number 7 match the page; the rest is unrelated Amharic text.
+
+![Figure A.3: OCR.space request settings and returned text for the printed sample](appendix-figures/fig_ocrspace_printed.png)
+
+**Figure A.3:** OCR.space request settings and returned text for the printed sample
+
+**OCR.space, handwritten sample.** Figure A.4 shows the request settings and returned text. The heading አንቀጽ ፬ and the words የኢትዮጵያ ብሔራዊ match the handwritten copy; the rest is unrelated Amharic text.
+
+![Figure A.4: OCR.space request settings and returned text for the handwritten sample](appendix-figures/fig_ocrspace_handwritten.png)
+
+**Figure A.4:** OCR.space request settings and returned text for the handwritten sample
