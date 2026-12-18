@@ -548,23 +548,76 @@ Tables 4.23 and 4.24 define every field. Times are stored in Coordinated Univers
 
 ### 4.8.1 Recognition Pipeline Architecture
 
-[TO WRITE]
+The recognizer is the CRNN+CTC model in the repository (ml/src/model.py). The server loads its trained weights and character list once at start-up (ml/src/inference.py) and keeps the model in memory. For each request, the line images produced by line division (Section 4.5.3) are prepared as described in Section 4.8.2 and passed through the model in batches of 16 lines. For every line the model returns the most likely text and, for each character, a confidence. The text and the confidences go to the correction module (Section 4.9). Figure 4.11 shows the model from the line image to the text.
+
+![Figure 4.11: The CRNN+CTC recognizer, from a line image to text](figures/crnn.png)
+
+**Figure 4.11:** The CRNN+CTC recognizer, from a line image to text
+
+CRNN+CTC is the primary model because it is the approach most used in the Amharic and Ethiopic studies reviewed in Chapter 2, it is small enough to train within the free Colab limit (constraint C4) and to run on a laptop without a GPU, and it needs no character-by-character alignment between image and text, which neither dataset provides. TrOCR is designed as a comparison only (Section 4.8.4).
 
 ### 4.8.2 Image Input and Preprocessing Design
 
-[TO WRITE]
+Preprocessing happens at two levels. At the page level, the photograph is converted to grayscale and cleaned of small noise, and a binary (black and white) copy is made with a threshold chosen from the image itself (Otsu's method). The binary copy is used only to straighten the page and find the lines (Section 4.5.3); the line images themselves are cut from the grayscale page, because the model is trained on grayscale images.
+
+At the line level, every line image is prepared with one rule, the same in training, in testing and on the server, so that the model always sees the same kind of input:
+
+- it is converted to a single grayscale channel;
+- it is scaled to 64 pixels high, keeping its proportions;
+- if it is then wider than 512 pixels, it is scaled down further until it is 512 pixels wide, and filled with white above and below up to 64 pixels high;
+- if it is narrower than 512 pixels, it is filled with white on the right up to 512 pixels wide;
+- its pixel values are divided by 255, giving values from 0 to 1.
+
+Two other rules were considered. Resizing every line straight to 64 × 512, as the current code does (ml/src/dataset.py), stretches short lines and squeezes long ones, so the same letter looks different from line to line. The comparison notebooks keep the proportions but choose the padded width from the length of the reference text, which is not known when the system is used, so a model tested that way can look better than it will be on the phone. The chosen rule keeps the shape of the handwriting and depends only on the image. The current model was trained with the first rule and the older vocabulary, so it will be retrained with the chosen rule and the fixed vocabulary (Section 4.8.5). Retraining is needed because a model learns the exact look of its training images: lines that keep their shape and have white padding look different from the stretched lines it learned on, and its accuracy would drop if it were given them without retraining. The training run is otherwise the same. ml/src/dataset.py and ml/src/inference.py will use one shared function for this rule, so that training and the server cannot drift apart.
+
+During training only, the images are randomly varied in contrast and brightness and sometimes auto-contrasted (ml/src/dataset.py), so that the model copes with photographs taken in different light. No variation is applied at test time or on the server.
 
 ### 4.8.3 CRNN+CTC Model Architecture
 
-[TO WRITE: layer table, output shapes and parameter count, from the code that produces the reported results]
+Table 4.25 lists the layers of the model, taken from the code that produced the reported results (ml/src/model.py), with the shape of the output after each layer for one input line. Shapes are given as channels × height × width. The convolutional layers turn the image into features. The last two pooling layers halve the height but not the width, so that the image keeps enough positions along the line for long lines. The remaining height is then averaged, leaving a sequence of 128 feature vectors from left to right. The bidirectional LSTM reads this sequence in both directions, so each position also sees the letters before and after it, and the linear layer gives, for each position, a score for every character and for the CTC blank.
+
+**Table 4.25:** Layers of the CRNN+CTC model
+
+| # | Layer and settings | Output shape | Parameters |
+| --- | --- | --- | --- |
+| – | Input: grayscale line image | 1 × 64 × 512 | – |
+| 1 | Convolution 64 filters, 3 × 3; BatchNorm; ReLU; max pooling 2 × 2 | 64 × 32 × 256 | 768 |
+| 2 | Convolution 128 filters, 3 × 3; BatchNorm; ReLU; max pooling 2 × 2 | 128 × 16 × 128 | 74,112 |
+| 3 | Convolution 256 filters, 3 × 3; BatchNorm; ReLU | 256 × 16 × 128 | 295,680 |
+| 4 | Convolution 256 filters, 3 × 3; BatchNorm; ReLU; max pooling 2 × 1 | 256 × 8 × 128 | 590,592 |
+| 5 | Convolution 512 filters, 3 × 3; BatchNorm; ReLU | 512 × 8 × 128 | 1,181,184 |
+| 6 | Convolution 512 filters, 3 × 3; BatchNorm; ReLU; max pooling 2 × 1 | 512 × 4 × 128 | 2,360,832 |
+| 7 | Average pooling over the height | 128 × 512 (sequence) | 0 |
+| 8 | Bidirectional LSTM, 2 layers, 256 units each way, dropout 0.2 | 128 × 512 | 3,153,920 |
+| 9 | Linear layer | 128 × 618 | 317,034 |
+| – | Total trainable parameters | | 7,974,122 |
+
+The model is trained with the CTC loss, which compares the scores at the 128 positions with the reference text without needing to know where each character is in the image. Training settings (AdamW optimizer, learning rate 0.001, weight decay 0.0001, early stopping on validation CER) are part of the method in Chapter 3 and are recorded in the model card (ml/docs/model-card.md) and in results/metrics/config.json.
 
 ### 4.8.4 Proposed TrOCR Comparison Architecture
 
-[TO WRITE]
+TrOCR is trained only if time and the Colab limit allow, as the proposal states, and it is used only to compare with CRNN+CTC; it is not planned for the server. The design follows the group's comparison notebooks (ml/notebooks). The starting point is the pretrained model microsoft/trocr-small-handwritten, which pairs a Vision Transformer encoder, which reads the image in small patches, with a Transformer decoder, which writes the text one token at a time. It was trained on English, so its word-piece tokenizer cannot write Ethiopic. It is therefore given a character vocabulary instead: the decoder's input and output layers are resized to the new vocabulary and started again from random values, while the rest of the pretrained model is kept and fine-tuned.
+
+**Table 4.26:** The two recognition models compared
+
+| Item | CRNN+CTC (primary) | TrOCR (comparison) |
+| --- | --- | --- |
+| Image reader | Six convolutional layers | Vision Transformer encoder (pretrained) |
+| Text writer | Bidirectional LSTM and linear layer; all characters at once | Transformer decoder; one character after another |
+| Training objective | CTC loss | Cross-entropy on the next character |
+| Starting point | Trained from scratch | Pretrained on English handwriting, then fine-tuned |
+| Output vocabulary | Fixed list of 616 characters, plus the CTC blank and an unknown symbol | The same 616 characters, plus start, end, padding and unknown tokens |
+| Decoding | Greedy CTC decoding | Greedy or beam search generation |
+| Size | About 8.0 million parameters | About 62 million parameters [TEAM: confirm from the notebook output] |
+| Role in the system | Runs on the server | Comparison only |
 
 ### 4.8.5 Character Vocabulary and Output Representation
 
-[TO WRITE]
+The model recognizes characters, not words, because Amharic words take many forms and a word list could never cover them all. The vocabulary is a fixed list built from Unicode ranges, not from the data: the Ethiopic block (U+1200 to U+137F, which includes the Ethiopic punctuation and numerals), the Ethiopic Supplement (U+1380 to U+139F) and Ethiopic Extended (U+2D80 to U+2DDF), the printable ASCII characters (space, Latin letters, digits and punctuation) and nine common typographic marks such as « » and …. This gives 616 characters. The linear layer therefore has 618 outputs: index 0 is the CTC blank, index 1 is an "unknown" symbol for any character outside the list, and indices 2 to 617 are the characters.
+
+A fixed list was chosen over the earlier list taken from the training transcriptions (251 characters, build_vocab in ml/src/data_prep.py) for three reasons. It is the same for both datasets and every training run, so results can be compared. It does not depend on which writers fall into the training split, so the test data cannot influence it. And it lets the system represent a rare character that the training data happen to lack, instead of silently dropping it. Characters with no training examples are still unlikely to be recognized, and the correction module (Section 4.9) can catch some of these cases. The list is saved with the model weights so that the server decodes with exactly the same list. Text is to be normalized to Unicode NFC form before training, evaluation and use, so that the same character is always stored the same way [TEAM: add the fixed list and this normalization to ml/src/data_prep.py, which does neither yet].
+
+The model gives, for each of the 128 positions in a line, a probability for each of the 618 outputs. Greedy CTC decoding (ml/src/decode.py) takes the most likely output at each position, merges repeated outputs and removes blanks. Because of this, a line of 128 positions can hold at most 128 characters, and fewer when the same character is written twice in a row [TEAM: check that the longest line in the datasets fits]. For each character kept, its confidence is the highest probability it received among the positions that produced it. The confidences are passed to the correction module, which uses them to decide which words are uncertain (Section 4.9). Beam search decoding, which keeps several candidate texts instead of one, can be tried if it lowers the CER without exceeding the time limit in NFR-01.
 
 ## 4.9 NLP-Based Text Correction Module Design
 
@@ -588,19 +641,41 @@ Tables 4.23 and 4.24 define every field. Times are stored in Coordinated Univers
 
 ### 4.10.1 User Interface Design Principles
 
-[TO WRITE]
+The interface is designed as low-fidelity wireframes: simple drawings that fix what each screen contains and how the user moves between screens, but not the final colours or graphics. The wireframes extend the three screens that already exist in the repository (capture, review and export, in mobile/lib/screens) and add the screens that the requirements call for. They follow these principles, most of which come from the survey in Section 4.3.1:
+
+- **Few steps to the result.** Recognizing a page takes three actions: take or choose a photograph, adjust it, and tap Recognize text. The three main areas, Capture, Documents and Settings, are always reachable from a bar at the bottom of the screen.
+- **Two languages.** Every label exists in Amharic and in English, and the language can be switched at any time without restarting (FR-18, NFR-05). Ethiopic text is shown in the Noto Sans Ethiopic font, at a size large enough to tell similar characters apart.
+- **The user decides.** The application never changes the recognized text by itself. Uncertain words are highlighted, and the user picks a suggestion, keeps the word or edits it (FR-09), as eight of nine respondents asked.
+- **Clear feedback.** The application always shows what is happening: recognition in progress, photographs waiting for a connection, whether documents are backed up, and what went wrong when something fails (NFR-10).
+- **Preventing errors.** Problems are caught as early as possible: the page guide helps users frame the page, poor photographs are flagged before they are sent (FR-04), and deleting a document asks for confirmation.
+- **Visible privacy.** The application tells the user that photographs are deleted from the server after recognition, and that an account is optional.
+- **Easy to tap.** Buttons are large and placed within reach of the thumb, with primary actions in a filled colour and secondary actions in outline.
+
+The wireframes show the English interface with Amharic content; the Amharic interface has the same layout. They will be checked with representative users in the usability test (Section 3.8.7, NFR-04).
 
 ### 4.10.2 Image Capture and Upload Interface
 
-[TO WRITE]
+Figure 4.12 shows how a page is captured. The start screen (a) offers the two ways to provide a page, taking a photograph or choosing one from the gallery (FR-01, FR-02), with a short tip on lighting and framing. When photographs are waiting for a connection, a notice at the top says how many and that they will be sent automatically (FR-15). The camera screen (b) shows a frame that the page should fill, which supports assumption A1. On the adjust screen (c) the user can rotate and crop the image and add further pages to the same document (FR-03, FR-16). If the image is too dark, blurred or small, a warning offers a retake before anything is sent (FR-04, UC-08).
+
+![Figure 4.12: Wireframes of capturing and adjusting a page photograph](figures/wf_capture.png)
+
+**Figure 4.12:** Wireframes of capturing and adjusting a page photograph
 
 ### 4.10.3 Recognition Results and Text Editing Interface
 
-[TO WRITE]
+Figure 4.13 shows the screens from recognition to the reviewed text. While the server works, a progress screen (a) tells the user what is happening, how long it usually takes (NFR-01) and that the photograph is deleted from the server afterwards (FR-17); the user can cancel. The review screen (b) shows the recognized text line by line, with the words that the correction module marked as uncertain highlighted, and a count of how many need checking (FR-09). Tapping a highlighted word opens a panel (c) that shows the word as recognized and its suggested corrections, with the best match first. The user picks a suggestion, keeps the word as recognized, or edits it by hand (FR-09, FR-10). Any part of the text can also be edited directly. From the review screen the user saves the document or exports it.
+
+![Figure 4.13: Wireframes of recognition progress, review and correction suggestions](figures/wf_review.png)
+
+**Figure 4.13:** Wireframes of recognition progress, review and correction suggestions
 
 ### 4.10.4 Document Storage and Export Interface
 
-[TO WRITE]
+Figure 4.14 shows the screens for documents, export and settings. The documents screen (a) lists the saved documents with their title, number of pages and date, newest first, with a search box for words in the title or text (FR-12, FR-13). The menu beside each document opens, renames or deletes it. For signed-in users, a line at the top shows when the documents were last backed up (FR-20). The export panel (b) offers a Word document, plain text or PDF file, or shares the text directly to another application (FR-14). The settings screen (c) switches the language between Amharic and English (FR-18) and holds the optional account: the user can sign in, with the "Remember me" option, or create an account (FR-19). When signed in, the same area shows the email address and buttons to sign out or delete the account (FR-21).
+
+![Figure 4.14: Wireframes of saved documents, export and settings](figures/wf_docs.png)
+
+**Figure 4.14:** Wireframes of saved documents, export and settings
 
 ## 4.11 Security and Privacy Design
 
