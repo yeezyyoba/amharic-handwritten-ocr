@@ -119,7 +119,7 @@ Table 4.4 lists the functional requirements, in the specification form set out i
 | FR-16 | The system shall let the user combine several pages into one document. | Should | Survey (essential 4, important 3) | SO8 |
 | FR-17 | The system shall delete each uploaded image from the server as soon as its recognition result has been returned. | Must | Survey; guideline 15.4 | SO9 |
 | FR-18 | The system shall let the user switch the interface between Amharic and English at any time. | Must | Survey (both languages 9) | SO8 |
-| FR-19 | The system shall let the user create an optional account with an email address and a password, sign in, sign out and delete the account. | Should | Proposal (PostgreSQL); survey (optional 3, fine 2) | SO8, SO9 |
+| FR-19 | The system shall let the user create an optional account with an email address and a password, sign in (with a "Remember me" option to stay signed in), sign out and delete the account. | Should | Proposal (PostgreSQL); survey (optional 3, fine 2) | SO8, SO9 |
 | FR-20 | When the user is signed in, the system shall back up the saved documents to the server and show them on any phone where the user signs in. | Should | Proposal; survey (optional 3, fine 2) | SO8, SO9 |
 | FR-21 | When the user deletes the account, the system shall delete the account and all its documents from the server. | Should | Guideline 15.4 | SO9 |
 
@@ -306,8 +306,8 @@ Tables 4.7 to 4.17 describe the use cases. Each gives the actor, the conditions 
 | --- | --- |
 | Actor | User |
 | Preconditions | The application is open and has an internet connection. |
-| Main flow | 1. The user opens the account screen.<br>2. The user chooses to create an account and enters an email address and a password.<br>3. The server stores the account with a hash of the password and signs the user in.<br>4. The application performs UC-11 Back up and restore documents. |
-| Alternative flows | 2a. The user already has an account and signs in with it.<br>2b. The email address is already used or the password is too short: the application says so.<br>2c. The user signs out: the documents on the phone stay, and backup stops.<br>2d. The user deletes the account after confirming: the server deletes the account and all its documents. |
+| Main flow | 1. The user opens the account screen.<br>2. The user chooses to create an account, enters an email address and a password, and may tick "Remember me".<br>3. The server stores the account with a hash of the password and signs the user in.<br>4. The application performs UC-11 Back up and restore documents. |
+| Alternative flows | 2a. The user already has an account and signs in with it.<br>2b. The email address is already used or the password is too short: the application says so.<br>2c. The user signs out: the documents on the phone stay, and backup stops.<br>2d. The user deletes the account after confirming: the server deletes the account and all its documents.<br>3a. The user did not tick "Remember me": the sign-in ends after 7 days, and the user signs in again to continue backing up. With it, the user stays signed in until signing out. |
 | Postconditions | The user is signed in, signed out, or the account no longer exists. |
 | Requirements | FR-19, FR-21 |
 
@@ -352,7 +352,26 @@ Figure 4.6 shows saving and exporting. Both run on the phone alone, so they work
 
 ### 4.5.3 Handwritten Image Recognition Workflow
 
-[TO WRITE: from page photograph to corrected text, once the line-division method is decided]
+The recognition model reads one line of text at a time, because both training datasets contain single lines (constraint C1). The server must therefore divide each page photograph into lines before recognition. Table 4.18 gives the steps from the photograph to the corrected text, and the rest of this section explains how the page is divided into lines.
+
+**Table 4.18:** Steps from a page photograph to corrected text
+
+| Step | Name | What happens |
+| --- | --- | --- |
+| 1 | Check and prepare the page | The server checks the file (Section 4.6.3), converts the image to grayscale, reduces noise and separates the ink from the paper (binarization); Section 4.8.2 gives the details. |
+| 2 | Straighten the page | The page is rotated by small angles, from −5° to +5° in steps of 0.5°. For each angle, the amount of ink in each pixel row is counted (the horizontal projection profile). The angle that gives the sharpest difference between rows of text and the gaps between them is kept. |
+| 3 | Find the gaps in strips | The page is cut into vertical strips [TEAM: e.g. 8, tuned on sample pages], and the projection profile is computed for each strip on its own. The low points of each profile are the candidate gaps between lines. |
+| 4 | Join the gaps across the page | Each gap is joined to the nearest gap at a similar height in the neighbouring strip, giving a separating path across the page for each pair of lines. Because each strip has its own gaps, the path can follow a line that slopes or curves. |
+| 5 | Separate touching lines | Where two lines touch and a strip has no clear gap, the separating path is found as the route through the area between the two lines that crosses the least ink, so that it goes around letters instead of cutting through them. |
+| 6 | Cut out the lines | The area between two neighbouring paths becomes one line image. It is trimmed to its ink, padded and scaled to the input height of the model, keeping its proportions. The lines are numbered from top to bottom. |
+| 7 | Check the lines | Line images with almost no ink are dropped. A line much taller than the others is flagged as two lines that were not separated. If no line is found, the user is told and asked to retake the photograph (UC-03, flow 2a). |
+| 8 | Recognize and correct | Each line is recognized with the CRNN+CTC model (Section 4.8), and the text is checked by the correction module (Section 4.9). |
+| 9 | Return the result | The lines, the marked words and their suggestions are returned as JSON in reading order, and the image is deleted (FR-17). |
+
+The projection profile was chosen because it is simple, fast, needs no training data and suits text written in horizontal lines (assumption A2). On its own, it fails on handwriting, where lines often slope, curve or touch. Steps 2, 4 and 5 are added for these three problems. Two other methods were considered. Grouping connected pieces of ink into lines copes with some slope, but the separate marks of Ethiopic characters and touching lines make the grouping unreliable. A trained text-line detector is the most robust, but it needs pages labelled with their lines, which neither dataset provides, and more computing time than the server and constraint C4 allow.
+
+Because the datasets contain single lines only, they cannot be used to test line division. The group will photograph a small set of handwritten pages [TEAM: number of pages and writers] and count, for each page, the lines that were divided correctly. When line division fails, the user can still crop the image or retake the photograph (FR-03, FR-04). This method is the group's current choice and will be confirmed when it is tested on these pages [TEAM: confirm with the group].
+
 
 ## 4.6 Proposed System Architecture
 
@@ -368,9 +387,9 @@ Two alternatives were considered. Running the models on the phone would allow re
 
 ### 4.6.2 Mobile Application Architecture
 
-The application is divided into three layers, as Figure 4.7 shows. The presentation layer contains the screens. The application layer contains the services that the screens call: sending images, holding them while offline, storing documents, backing them up for signed-in users, exporting and switching language. The data layer is a SQLite database on the phone. Screens never call the server or the database directly; they go through the services, so each part can be tested with a stand-in, as the current recognition_service.dart already does with a fake recognition service. Table 4.18 lists the modules. The first three screens already exist in the repository (mobile/lib/screens); the others are added in FYP II.
+The application is divided into three layers, as Figure 4.7 shows. The presentation layer contains the screens. The application layer contains the services that the screens call: sending images, holding them while offline, storing documents, backing them up for signed-in users, exporting and switching language. The data layer is a SQLite database on the phone. Screens never call the server or the database directly; they go through the services, so each part can be tested with a stand-in, as the current recognition_service.dart already does with a fake recognition service. Table 4.19 lists the modules. The first three screens already exist in the repository (mobile/lib/screens); the others are added in FYP II.
 
-**Table 4.18:** Modules of the mobile application
+**Table 4.19:** Modules of the mobile application
 
 | Module | Responsibility | Requirements |
 | --- | --- | --- |
@@ -389,15 +408,17 @@ The application is divided into three layers, as Figure 4.7 shows. The presentat
 
 ### 4.6.3 Backend Service Architecture
 
-The backend is a FastAPI application organized as the repository already lays it out: routes define the endpoints, services run the processing, and models define the request and response formats (backend/app/routes, services and models). Table 4.19 lists the endpoints. The recognition model is loaded once when the server starts, not for every request. An uploaded image is kept in memory or in a temporary file only while its request is processed, and is deleted before the response is sent (FR-17). The accounts and the backed-up documents are kept in a PostgreSQL database (Section 4.7). Recognition does not use the database, so it works the same way for users with and without an account.
+The backend is a FastAPI application organized as the repository already lays it out: routes define the endpoints, services run the processing, and models define the request and response formats (backend/app/routes, services and models). Table 4.20 lists the endpoints. The recognition model is loaded once when the server starts, not for every request. An uploaded image is kept in memory or in a temporary file only while its request is processed, and is deleted before the response is sent (FR-17). The accounts and the backed-up documents are kept in a PostgreSQL database (Section 4.7). Recognition does not use the database, so it works the same way for users with and without an account.
 
-**Table 4.19:** Endpoints of the backend service
+**Table 4.20:** Endpoints of the backend service
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | POST /recognize | One image file (JPEG or PNG, at most 10 MB) sent as a multipart form | JSON: the recognized lines, and for each word its text, whether it is uncertain and its suggested corrections; or an error message with its code |
 | POST /auth/register | Email address and password | JSON with a sign-in token, or an error if the email is already used |
-| POST /auth/login | Email address and password | JSON with a sign-in token, or an error |
+| POST /auth/login | Email address, password and the "Remember me" choice | JSON with a sign-in token and, with "Remember me", a renewal token; or an error |
+| POST /auth/refresh | Renewal token | JSON with a new sign-in token and a new renewal token |
+| POST /auth/logout | Renewal token | Confirmation that the renewal token is cancelled |
 | GET /documents | Sign-in token; the time of the last sync | JSON with the account's documents changed since that time |
 | PUT /documents/{id} | Sign-in token; the document's title, text and times | JSON confirming the stored version |
 | DELETE /documents/{id} | Sign-in token | Confirmation that the document is deleted |
@@ -408,9 +429,9 @@ POST /recognize and GET /health need no sign-in. Every other endpoint needs a va
 
 ### 4.6.4 Recognition and NLP Correction Pipeline
 
-The pipeline service runs the stages in Table 4.20 for each request. Sections 4.8 and 4.9 give the design of each stage in detail.
+The pipeline service runs the stages in Table 4.21 for each request. Sections 4.8 and 4.9 give the design of each stage in detail.
 
-**Table 4.20:** Stages of the recognition and correction pipeline
+**Table 4.21:** Stages of the recognition and correction pipeline
 
 | Stage | Input | Output | Detail |
 | --- | --- | --- | --- |
@@ -443,7 +464,7 @@ The models are trained separately on Google Colab (Section 3.5.4) and copied to 
 
 ### 4.7.1 Database Design Overview
 
-The system has two databases with different jobs. A SQLite database on each phone holds the user's saved documents, the photographs waiting for a connection, and the application's settings. Every user has it, with or without an account, so saved documents can be opened, edited and exported without a connection (NFR-07). A PostgreSQL database on the server holds the accounts and a backup copy of the documents of users who sign in (FR-19, FR-20). Recognition uses neither database: images are never stored in a database, and the server deletes them after each request (FR-17).
+The system has two databases with different jobs. A SQLite database on each phone holds the user's saved documents, the photographs waiting for a connection, and the application's settings. Every user has it, with or without an account, so saved documents can be opened, edited and exported without a connection (NFR-07). A PostgreSQL database on the server holds the accounts, a backup copy of the documents of users who sign in (FR-19, FR-20), and a record of each phone where a user chose "Remember me". Recognition uses neither database: images are never stored in a database, and the server deletes them after each request (FR-17).
 
 SQLite was chosen for the phone because it is a single file inside the application, needs no separate server, and is supported in Flutter through the sqflite package. Storing documents as plain files was rejected because searching and listing them (FR-12, FR-13) would mean reading every file. PostgreSQL was kept for the server, as the proposal plans, because it enforces the link between accounts and their documents, supports deleting an account together with all its documents in one step (FR-21), and is free to run on a team laptop and on free hosting services.
 
@@ -451,7 +472,7 @@ The two databases are linked through the document identifier. Each document gets
 
 ### 4.7.2 Entity Relationship Diagram
 
-Figure 4.10 shows the entities of both databases in crow's foot notation. Each box is a table, PK marks the primary key and FK the foreign key. The line between users and documents on the server means that each document belongs to exactly one user and a user owns zero or more documents. The dashed arrow is not a database relationship: it shows that a document on the phone and its backup on the server share the same identifier.
+Figure 4.10 shows the entities of both databases in crow's foot notation. Each box is a table, PK marks the primary key and FK the foreign key. The line between users and documents on the server means that each document belongs to exactly one user and a user owns zero or more documents; users and sessions are related in the same way. The dashed arrow is not a database relationship: it shows that a document on the phone and its backup on the server share the same identifier.
 
 ![Figure 4.10: Entity relationship diagram of the phone and server databases](figures/erd.png)
 
@@ -459,16 +480,17 @@ Figure 4.10 shows the entities of both databases in crow's foot notation. Each b
 
 ### 4.7.3 Database Tables and Relationships
 
-Table 4.21 lists the tables, what each holds and how they relate. The tables are in third normal form: each field depends only on the key of its table, and no fact is stored twice within one database. The only repeated data is the backup copy of a document on the server, which is intended. A document is stored as one text, because the user reviews, edits and exports it as a whole; when several pages are combined into one document (FR-16), their texts are joined in page order and page_count records how many pages it has.
+Table 4.22 lists the tables, what each holds and how they relate. The tables are in third normal form: each field depends only on the key of its table, and no fact is stored twice within one database. The only repeated data is the backup copy of a document on the server, which is intended. A document is stored as one text, because the user reviews, edits and exports it as a whole; when several pages are combined into one document (FR-16), their texts are joined in page order and page_count records how many pages it has.
 
-**Table 4.21:** Tables of the two databases
+**Table 4.22:** Tables of the two databases
 
 | Table | Database | Holds | Relationships and rules |
 | --- | --- | --- | --- |
 | documents | SQLite (phone) | Each saved document: title, text, number of pages, times, and whether it was deleted or synchronized | None on the phone; same id as the server copy |
 | pending_images | SQLite (phone) | Each photograph waiting to be recognized while there is no connection (FR-15) | None; the row and its image file are deleted once a result returns |
 | settings | SQLite (phone) | Interface language, the email of the signed-in account and the time of the last synchronization | None |
-| users | PostgreSQL (server) | One row per account: email and password hash | One user owns zero or more documents |
+| users | PostgreSQL (server) | One row per account: email and password hash | One user owns zero or more documents and zero or more sessions |
+| sessions | PostgreSQL (server) | One row per phone where the user chose "Remember me": a hash of its renewal token | user_id references users; deleting a user deletes the user's sessions (ON DELETE CASCADE) |
 | documents | PostgreSQL (server) | The backup copy of each document of a signed-in user | user_id references users; deleting a user deletes the user's documents (ON DELETE CASCADE, FR-21) |
 
 The sign-in token is not stored in either database. It is kept in the phone's secure storage (Section 4.11.1), so it is not exposed if the database file is copied. The photographs waiting in pending_images are stored as files in the application's private folder, and the table holds only their paths.
@@ -477,9 +499,9 @@ The server database has two indexes beyond the primary keys: a unique index on u
 
 ### 4.7.4 Data Dictionary
 
-Tables 4.22 and 4.23 define every field. Times are stored in Coordinated Universal Time (UTC): as ISO 8601 text in SQLite, which has no date type, and as timestamp with time zone in PostgreSQL. All text is stored in UTF-8, which covers the Ethiopic script.
+Tables 4.23 and 4.24 define every field. Times are stored in Coordinated Universal Time (UTC): as ISO 8601 text in SQLite, which has no date type, and as timestamp with time zone in PostgreSQL. All text is stored in UTF-8, which covers the Ethiopic script.
 
-**Table 4.22:** Data dictionary of the phone database (SQLite)
+**Table 4.23:** Data dictionary of the phone database (SQLite)
 
 | Table | Field | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
@@ -499,7 +521,7 @@ Tables 4.22 and 4.23 define every field. Times are stored in Coordinated Univers
 | settings | key | TEXT | Primary key | Name of the setting: language, account_email or last_sync_at |
 | settings | value | TEXT | Null allowed | Value of the setting, such as am or en for the language |
 
-**Table 4.23:** Data dictionary of the server database (PostgreSQL)
+**Table 4.24:** Data dictionary of the server database (PostgreSQL)
 
 | Table | Field | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
@@ -516,6 +538,11 @@ Tables 4.22 and 4.23 define every field. Times are stored in Coordinated Univers
 | documents | created_at | TIMESTAMPTZ | Not null | Time the document was first saved on a phone |
 | documents | updated_at | TIMESTAMPTZ | Not null | Time of the last change on any phone |
 | documents | is_deleted | BOOLEAN | Not null, default false | True when deleted on a phone; the row is removed after 30 days |
+| sessions | id | UUID | Primary key | Identifier of the session |
+| sessions | user_id | UUID | Not null, foreign key to users.id, ON DELETE CASCADE | Account the session belongs to |
+| sessions | token_hash | CHAR(64) | Not null, unique | SHA-256 hash of the renewal token; the token itself is never stored |
+| sessions | created_at | TIMESTAMPTZ | Not null | Time of the sign-in that created the session |
+| sessions | last_used_at | TIMESTAMPTZ | Not null | Time the renewal token was last used |
 
 ## 4.8 Handwritten Text Recognition Model Design
 
@@ -581,7 +608,7 @@ Tables 4.22 and 4.23 define every field. Times are stored in Coordinated Univers
 
 Accounts are optional (Section 4.3.1), so authentication applies only to the backup of documents. Recognition is open to every user without signing in, and the server keeps nothing from a recognition request.
 
-An account is identified by an email address and protected by a password of at least eight characters. The server never stores the password itself: it stores a salted hash made with bcrypt, a hashing method designed to be slow so that stolen hashes are hard to reverse. After a correct sign-in, the server returns a signed token (a JSON Web Token) that expires after a set time [TEAM: e.g. 7 days]. The application keeps the token in the phone's secure storage (Keychain on iOS, Keystore on Android) and sends it with each document request. Access control is by ownership: every document belongs to one account, and the server returns, changes or deletes a document only for the account that owns it. There are no administrator accounts in the application. Repeated failed sign-ins from the same address are slowed down to resist password guessing. Without an account, saved documents stay only on the phone, protected by the phone's own lock.
+An account is identified by an email address and protected by a password of at least eight characters. The server never stores the password itself: it stores a salted hash made with bcrypt, a hashing method designed to be slow so that stolen hashes are hard to reverse. After a correct sign-in, the server returns a signed sign-in token (a JSON Web Token), which the application sends with each document request. The sign-in screen has a "Remember me" option. Without it, the sign-in token expires after 7 days and the user signs in again. With it, the server also returns a long, random renewal token, and the application uses it to get a new sign-in token whenever the old one expires, so the user stays signed in until signing out. The server stores only a hash of each renewal token, in the sessions table (Section 4.7), so that signing out, changing the password or deleting the account cancels it. Both tokens are kept in the phone's secure storage (Keychain on iOS, Keystore on Android), never in the SQLite database. Access control is by ownership: every document belongs to one account, and the server returns, changes or deletes a document only for the account that owns it. There are no administrator accounts in the application. Repeated failed sign-ins from the same address are slowed down to resist password guessing. Without an account, saved documents stay only on the phone, protected by the phone's own lock.
 
 ### 4.11.2 Image and Document Storage Security
 
