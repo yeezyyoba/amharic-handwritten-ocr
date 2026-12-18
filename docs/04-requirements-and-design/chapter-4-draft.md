@@ -10,13 +10,13 @@ Section 4.2 describes the system, its boundary and the people involved. Section 
 
 ### 4.2.1 Overview of the Proposed Mobile Application
 
-The proposed system is a mobile application, supported by a server, that turns a photograph of handwritten Amharic text into corrected, editable digital text. The user photographs a page with the phone camera or chooses an existing image from the phone's gallery. The application sends the image to the server. The server prepares the image, divides the page into lines, recognizes each line with the CRNN+CTC model and passes the text through the NLP correction module, which marks the words it is unsure about and proposes corrections. The server then deletes the image. The application shows the text with the marked words highlighted. For each one, the user picks a suggestion or keeps the word, fixes any remaining errors, and saves the document on the phone or exports it. The application has no user accounts; saved documents stay on the user's phone.
+The proposed system is a mobile application, supported by a server, that turns a photograph of handwritten Amharic text into corrected, editable digital text. The user photographs a page with the phone camera or chooses an existing image from the phone's gallery. The application sends the image to the server. The server prepares the image, divides the page into lines, recognizes each line with the CRNN+CTC model and passes the text through the NLP correction module, which marks the words it is unsure about and proposes corrections. The server then deletes the image. The application shows the text with the marked words highlighted. For each one, the user picks a suggestion or keeps the word, fixes any remaining errors, and saves the document on the phone or exports it. An account is optional. Without one, saved documents stay only on the user's phone. A user who creates an account also has the saved documents backed up on the server, so they can be opened on another phone.
 
 The system covers handwritten Amharic written in the Ethiopic script, in lines on a page. As the proposal sets out, it does not cover the layout analysis of complex documents, handwriting authentication, writer identification, or languages other than Amharic. Recognition runs on the server, so a new image can be recognized only with an internet connection; documents that are already saved remain available without one (Section 3.7.4).
 
 ### 4.2.2 System Boundary and External Interfaces
 
-Figure 4.1 shows the system and the external entities it exchanges data with, as a context diagram in data-flow diagram notation: the whole system is one process, drawn as a circle; each external entity is a rectangle; each arrow is a flow of data. Everything inside the circle belongs to the system: the mobile application with its local storage of saved documents, the backend service, the recognition model and the correction module. The datasets and the training of the models lie outside the running system. The models are trained separately, as described in Chapter 3, and are installed on the server as files.
+Figure 4.1 shows the system and the external entities it exchanges data with, as a context diagram in data-flow diagram notation: the whole system is one process, drawn as a circle; each external entity is a rectangle; each arrow is a flow of data. Everything inside the circle belongs to the system: the mobile application with its local storage of saved documents, the backend service with its database of accounts, the recognition model and the correction module. The datasets and the training of the models lie outside the running system. The models are trained separately, as described in Chapter 3, and are installed on the server as files.
 
 ![Figure 4.1: Context diagram of the system](figures/context.png)
 
@@ -79,7 +79,7 @@ An actor is a role that interacts with the system from outside. All user groups 
 | Wrong words accepted per page (5 answers) | 3 to 5 words 4, 1 to 2 words 1 | NFR-02 |
 | No internet connection | Process on the phone 5, keep the photo and send later 3, always online 1 | FR-15; on-phone recognition recorded as future work |
 | Photo on the server | Comfortable if deleted after processing 4, only for non-private documents 1 (5 answers); keep until I delete 4, 7 days 3, delete immediately 2 | FR-17, NFR-08 |
-| Accounts | Prefer no account 4, only if optional 3, account is fine 2 | No accounts (FR-11) |
+| Accounts | Prefer no account 4, only if optional 3, account is fine 2 | Optional account (FR-11, FR-19) |
 | Interface language | Both, with a switch 9 | FR-18, NFR-05 |
 | Likely to use the app (5 answers) | 4 out of 5: 3; 5 out of 5: 2 | Confirms the demand |
 
@@ -89,7 +89,7 @@ Figure 4.2 shows the answers to the six questions that led to design decisions.
 
 **Figure 4.2:** Survey answers behind the main design decisions (nine respondents)
 
-The survey settles four design decisions. First, eight of nine respondents want the system to suggest corrections and let them choose, so the correction module marks uncertain words and proposes corrections instead of changing the text itself. Second, five respondents would rather have recognition run on the phone without a connection. Running the models on the phone is outside the approved scope (constraint C3), so the system keeps the photograph and sends it when a connection returns, and on-phone recognition is recorded as future work. Third, most respondents prefer no account, so the system has none and keeps saved documents on the phone. Fourth, four of the five who were asked would accept sending photos only if they are deleted after processing. Respondents who chose to keep photos still have them on their own phones, so the server deletes each image as soon as its result is returned.
+The survey settles four design decisions. First, eight of nine respondents want the system to suggest corrections and let them choose, so the correction module marks uncertain words and proposes corrections instead of changing the text itself. Second, five respondents would rather have recognition run on the phone without a connection. Running the models on the phone is outside the approved scope (constraint C3), so the system keeps the photograph and sends it when a connection returns, and on-phone recognition is recorded as future work. Third, four respondents prefer no account, three accept one only if it is optional, and two are fine with one. An optional account satisfies all nine: the whole system works without one, and users who create one get a backup of their documents and can open them on another phone. Fourth, four of the five who were asked would accept sending photos only if they are deleted after processing. Respondents who chose to keep photos still have them on their own phones, so the server deletes each image as soon as its result is returned.
 
 All nine respondents are university students aged 18 to 24, so the results describe one user group. Teachers, office and records staff, and library and archive staff are not yet represented; the interviews and observation planned in Section 3.3 are meant to cover them [TEAM: add their results]. With nine respondents, the counts show preferences within this group, not proportions in the wider population.
 
@@ -119,10 +119,13 @@ Table 4.4 lists the functional requirements, in the specification form set out i
 | FR-16 | The system shall let the user combine several pages into one document. | Should | Survey (essential 4, important 3) | SO8 |
 | FR-17 | The system shall delete each uploaded image from the server as soon as its recognition result has been returned. | Must | Survey; guideline 15.4 | SO9 |
 | FR-18 | The system shall let the user switch the interface between Amharic and English at any time. | Must | Survey (both languages 9) | SO8 |
+| FR-19 | The system shall let the user create an optional account with an email address and a password, sign in, sign out and delete the account. | Should | Proposal (PostgreSQL); survey (optional 3, fine 2) | SO8, SO9 |
+| FR-20 | When the user is signed in, the system shall back up the saved documents to the server and show them on any phone where the user signs in. | Should | Proposal; survey (optional 3, fine 2) | SO8, SO9 |
+| FR-21 | When the user deletes the account, the system shall delete the account and all its documents from the server. | Should | Guideline 15.4 | SO9 |
 
-Some functions are outside the scope of this project and are recorded as Won't requirements. As the proposal sets out, these are handwriting authentication, writer identification, the layout analysis of complex documents such as tables and forms, and recognition of languages other than Amharic. The survey adds two: recognition on the phone without a connection, wanted by five respondents, and user accounts that keep documents in step across devices. Both are recorded as future work.
+Some functions are outside the scope of this project and are recorded as Won't requirements. As the proposal sets out, these are handwriting authentication, writer identification, the layout analysis of complex documents such as tables and forms, and recognition of languages other than Amharic. The survey adds one: recognition on the phone without a connection, wanted by five respondents,. It is recorded as future work.
 
-Keeping saved documents on the phone changes the proposal's plan to store documents in a server database (PostgreSQL). The change is recorded in the change log [TEAM: change log entry], and the database design in Section 4.7 covers the storage on the phone.
+The proposal plans to store documents in a server database (PostgreSQL). The design keeps this database for account holders and adds a copy of every saved document on the phone, so the application works without an account and without a connection. If the proposal does not already describe accounts, this refinement is recorded in the change log [TEAM: change log entry, if needed]. Section 4.7 designs both databases.
 
 ### 4.3.3 Non-Functional Requirements
 
@@ -139,8 +142,8 @@ Table 4.5 lists the non-functional requirements. Each has a measurable target an
 | NFR-05 | Localization | Every screen is available in Amharic and in English, switching takes effect without restarting, and Ethiopic text displays without missing or broken characters (survey: 9 of 9 want both languages). | Review of every screen in both languages | Must |
 | NFR-06 | Compatibility | The application runs on the minimum Android and iOS versions supported by the Flutter release used [TEAM: exact versions from the project settings], and is tested on at least one phone of each (survey: 5 Android, 4 iPhone). | System tests on both platforms | Must |
 | NFR-07 | Availability without a connection | Saved documents open and can be edited and exported without a connection; queued photographs are sent within one minute after the connection returns. | Tests with the network switched off and on | Should |
-| NFR-08 | Privacy | The server keeps no copy of an uploaded image after its result is returned, and stores nothing that identifies the user. | Inspection of server storage after test requests | Must |
-| NFR-09 | Security | All traffic between the application and the server uses HTTPS, and the server accepts only image files up to 10 MB. | Security tests in Section 3.8.7 | Must |
+| NFR-08 | Privacy | The server keeps no copy of an uploaded image after its result is returned. For users without an account, it stores nothing that identifies them; for account holders, it stores only the email address, the password hash and the saved documents. | Inspection of server storage after test requests | Must |
+| NFR-09 | Security | All traffic between the application and the server uses HTTPS; the server accepts only image files up to 10 MB; passwords are stored only as salted hashes; and each account can read only its own documents. | Security tests in Section 3.8.7 | Must |
 | NFR-10 | Reliability | If the server does not answer within 60 seconds or returns an error, the application keeps the photograph and the text already entered, shows an error and offers to try again (twice the performance target in NFR-01). | Tests with the server stopped or slowed | Should |
 
 ### 4.3.4 System Constraints and Assumptions
@@ -188,7 +191,7 @@ The system has one primary actor, the User, introduced in Section 4.2.3. The Use
 
 ### 4.4.2 Use Case Diagram
 
-Figure 4.3 shows the use cases in UML 2.x notation. Each oval is one of the nine use cases and the line from the User shows who starts it. A dashed arrow marked «include» means that one use case always performs another: capturing a photo or choosing an image always leads to recognition. A dashed arrow marked «extend» means that a use case adds optional behaviour to another under a condition: retaking the photo happens only when the image is not good enough.
+Figure 4.3 shows the use cases in UML 2.x notation. Each oval is one of the eleven use cases and the line from the User shows who starts it. A dashed arrow marked «include» means that one use case always performs another: capturing a photo or choosing an image always leads to recognition. A dashed arrow marked «extend» means that a use case adds optional behaviour to another under a condition: retaking the photo happens only when the image is not good enough, and backing up documents is added to saving only when the user is signed in (shown by the condition [signed in]).
 
 ![Figure 4.3: Use case diagram of the system](figures/usecase.png)
 
@@ -196,7 +199,7 @@ Figure 4.3 shows the use cases in UML 2.x notation. Each oval is one of the nine
 
 ### 4.4.3 Use Case Descriptions
 
-Tables 4.7 to 4.15 describe the use cases. Each gives the actor, the conditions before and after, the main flow of steps, the alternative flows and the functional requirements it covers.
+Tables 4.7 to 4.17 describe the use cases. Each gives the actor, the conditions before and after, the main flow of steps, the alternative flows and the functional requirements it covers.
 
 **Table 4.7:** Use case UC-01, Capture page photo
 
@@ -248,10 +251,10 @@ Tables 4.7 to 4.15 describe the use cases. Each gives the actor, the conditions 
 | --- | --- |
 | Actor | User |
 | Preconditions | The user has reviewed the text (UC-04). |
-| Main flow | 1. The user chooses to save.<br>2. The application suggests a title, which the user may change.<br>3. The application stores the document on the phone with its title and creation date.<br>4. The application confirms that the document is saved. |
+| Main flow | 1. The user chooses to save.<br>2. The application suggests a title, which the user may change.<br>3. The application stores the document on the phone with its title and creation date.<br>4. The application confirms that the document is saved.<br>5. If the user is signed in, the application performs UC-11 Back up and restore documents. |
 | Alternative flows | 3a. Saving fails: the application keeps the text on screen and shows an error. |
 | Postconditions | The document appears in the list of saved documents. |
-| Requirements | FR-11 |
+| Requirements | FR-11, FR-20 |
 
 **Table 4.12:** Use case UC-06, Manage saved documents
 
@@ -297,6 +300,28 @@ Tables 4.7 to 4.15 describe the use cases. Each gives the actor, the conditions 
 | Postconditions | The interface is in the chosen language. |
 | Requirements | FR-18 |
 
+**Table 4.16:** Use case UC-10, Manage account
+
+| UC-10 | Manage account |
+| --- | --- |
+| Actor | User |
+| Preconditions | The application is open and has an internet connection. |
+| Main flow | 1. The user opens the account screen.<br>2. The user chooses to create an account and enters an email address and a password.<br>3. The server stores the account with a hash of the password and signs the user in.<br>4. The application performs UC-11 Back up and restore documents. |
+| Alternative flows | 2a. The user already has an account and signs in with it.<br>2b. The email address is already used or the password is too short: the application says so.<br>2c. The user signs out: the documents on the phone stay, and backup stops.<br>2d. The user deletes the account after confirming: the server deletes the account and all its documents. |
+| Postconditions | The user is signed in, signed out, or the account no longer exists. |
+| Requirements | FR-19, FR-21 |
+
+**Table 4.17:** Use case UC-11, Back up and restore documents
+
+| UC-11 | Back up and restore documents |
+| --- | --- |
+| Actor | User (started through UC-10, or automatically after UC-05 and UC-06 while signed in) |
+| Preconditions | The user is signed in. |
+| Main flow | 1. The application sends the documents that changed on the phone to the server.<br>2. The server stores them under the user's account.<br>3. The application downloads the documents that changed on the server, such as those saved on another phone.<br>4. The list of saved documents shows the same documents on every phone. |
+| Alternative flows | 1a. There is no connection: the changes wait on the phone and are sent when a connection returns.<br>3a. A document was changed on two phones: the most recent change is kept. |
+| Postconditions | The phone and the server hold the same documents. |
+| Requirements | FR-20 |
+
 ## 4.5 System Process Modeling
 
 ### 4.5.1 System Activity Diagrams
@@ -333,19 +358,19 @@ Figure 4.6 shows saving and exporting. Both run on the phone alone, so they work
 
 ### 4.6.1 Architectural Design Overview
 
-The system follows a client-server architecture with a thin, stateless server. The Flutter application on the phone holds the user interface, the saved documents and the queue of photographs waiting for a connection. The FastAPI server holds the recognition model and the correction module, processes one image per request, and keeps nothing once the result is returned. Figure 4.7 shows the two sides and their layers.
+The system follows a client-server architecture. The Flutter application on the phone holds the user interface, the saved documents and the queue of photographs waiting for a connection. The FastAPI server holds the recognition model and the correction module, and processes one image per request without keeping it. For users with an account, the server also keeps the accounts and a backup of their documents in a PostgreSQL database. Figure 4.7 shows the two sides and their layers.
 
 ![Figure 4.7: Layered architecture of the mobile application and the server](figures/arch_overview.png)
 
 **Figure 4.7:** Layered architecture of the mobile application and the server
 
-Two alternatives were considered. Running the models on the phone would allow recognition without a connection, which five survey respondents wanted, but it is outside the approved scope (constraint C3), and the models would have to be made small enough for phones of very different speeds. A server that also stores documents in user accounts would let users move between devices, but most respondents preferred no account, and it would keep users' text on the server. The chosen design keeps every saved document on the phone, leaves the server with no user data, and lets the group update the model on the server without releasing a new version of the application.
+Two alternatives were considered. Running the models on the phone would allow recognition without a connection, which five survey respondents wanted, but it is outside the approved scope (constraint C3), and the models would have to be made small enough for phones of very different speeds. Requiring an account for every user would keep all documents on the server, but four of nine respondents preferred no account. Keeping documents only on the phone, with no accounts, would give no backup and no way to move to another phone. The chosen design keeps every saved document on the phone, so the application works without an account and without a connection, and adds the server backup only for users who sign in. It also lets the group update the model on the server without releasing a new version of the application.
 
 ### 4.6.2 Mobile Application Architecture
 
-The application is divided into three layers, as Figure 4.7 shows. The presentation layer contains the screens. The application layer contains the services that the screens call: sending images, holding them while offline, storing documents, exporting and switching language. The data layer is a SQLite database on the phone. Screens never call the server or the database directly; they go through the services, so each part can be tested with a stand-in, as the current recognition_service.dart already does with a fake recognition service. Table 4.16 lists the modules. The first three screens already exist in the repository (mobile/lib/screens); the others are added in FYP II.
+The application is divided into three layers, as Figure 4.7 shows. The presentation layer contains the screens. The application layer contains the services that the screens call: sending images, holding them while offline, storing documents, backing them up for signed-in users, exporting and switching language. The data layer is a SQLite database on the phone. Screens never call the server or the database directly; they go through the services, so each part can be tested with a stand-in, as the current recognition_service.dart already does with a fake recognition service. Table 4.18 lists the modules. The first three screens already exist in the repository (mobile/lib/screens); the others are added in FYP II.
 
-**Table 4.16:** Modules of the mobile application
+**Table 4.18:** Modules of the mobile application
 
 | Module | Responsibility | Requirements |
 | --- | --- | --- |
@@ -354,30 +379,38 @@ The application is divided into three layers, as Figure 4.7 shows. The presentat
 | Documents screen | Lists, searches, opens, renames and deletes saved documents | FR-11 to FR-13 |
 | Export screen | Chooses the format and hands the file or text to the phone | FR-14 |
 | Settings screen | Switches the interface between Amharic and English | FR-18 |
+| Account screen | Creates an account, signs in and out, and deletes the account | FR-19, FR-21 |
 | Recognition client | Sends the image to POST /recognize and reads the JSON result | FR-05, NFR-01, NFR-10 |
 | Offline queue | Holds photographs while there is no connection and sends them when it returns | FR-15, NFR-07 |
 | Document store | Saves, reads, searches and deletes documents in the SQLite database | FR-11 to FR-13, FR-16 |
 | Export service | Creates .docx, .txt and PDF files and calls the phone's share function | FR-14 |
+| Account and sync service | Holds the sign-in token securely on the phone and sends and receives changed documents | FR-19, FR-20 |
 | Language resources | Amharic and English text for every screen, and an Ethiopic font | FR-18, NFR-05 |
 
 ### 4.6.3 Backend Service Architecture
 
-The backend is a FastAPI application organized as the repository already lays it out: routes define the endpoints, services run the processing, and models define the request and response formats (backend/app/routes, services and models). Table 4.17 lists the endpoints. The recognition model is loaded once when the server starts, not for every request. An uploaded image is kept in memory or in a temporary file only while its request is processed, and is deleted before the response is sent (FR-17). No database is needed on the server, because it keeps no data between requests.
+The backend is a FastAPI application organized as the repository already lays it out: routes define the endpoints, services run the processing, and models define the request and response formats (backend/app/routes, services and models). Table 4.19 lists the endpoints. The recognition model is loaded once when the server starts, not for every request. An uploaded image is kept in memory or in a temporary file only while its request is processed, and is deleted before the response is sent (FR-17). The accounts and the backed-up documents are kept in a PostgreSQL database (Section 4.7). Recognition does not use the database, so it works the same way for users with and without an account.
 
-**Table 4.17:** Endpoints of the backend service
+**Table 4.19:** Endpoints of the backend service
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | POST /recognize | One image file (JPEG or PNG, at most 10 MB) sent as a multipart form | JSON: the recognized lines, and for each word its text, whether it is uncertain and its suggested corrections; or an error message with its code |
+| POST /auth/register | Email address and password | JSON with a sign-in token, or an error if the email is already used |
+| POST /auth/login | Email address and password | JSON with a sign-in token, or an error |
+| GET /documents | Sign-in token; the time of the last sync | JSON with the account's documents changed since that time |
+| PUT /documents/{id} | Sign-in token; the document's title, text and times | JSON confirming the stored version |
+| DELETE /documents/{id} | Sign-in token | Confirmation that the document is deleted |
+| DELETE /account | Sign-in token | Confirmation that the account and its documents are deleted |
 | GET /health | None | JSON confirming that the service is running and the model is loaded |
 
-The server rejects a file that is not an image or is larger than 10 MB before any processing (NFR-09). Each error response has a clear code and message, so the application can tell the user what went wrong and keep the photograph for another try (NFR-10).
+POST /recognize and GET /health need no sign-in. Every other endpoint needs a valid sign-in token and works only on the documents of that token's account (Section 4.11.1). The server rejects a file that is not an image or is larger than 10 MB before any processing (NFR-09). Each error response has a clear code and message, so the application can tell the user what went wrong and keep the photograph for another try (NFR-10).
 
 ### 4.6.4 Recognition and NLP Correction Pipeline
 
-The pipeline service runs the stages in Table 4.18 for each request. Sections 4.8 and 4.9 give the design of each stage in detail.
+The pipeline service runs the stages in Table 4.20 for each request. Sections 4.8 and 4.9 give the design of each stage in detail.
 
-**Table 4.18:** Stages of the recognition and correction pipeline
+**Table 4.20:** Stages of the recognition and correction pipeline
 
 | Stage | Input | Output | Detail |
 | --- | --- | --- | --- |
@@ -390,7 +423,7 @@ The pipeline service runs the stages in Table 4.18 for each request. Sections 4.
 
 ### 4.6.5 System Component Interaction
 
-Figure 4.8 shows the components of the system and how they depend on each other, in UML 2.x component diagram notation. A dashed arrow means that one component uses another. The recognition client on the phone and the API routes on the server meet at a single interface, the recognition API over HTTPS: the circle is the interface the server provides and the half circle is the application's use of it. All other interaction stays inside one side, so the application and the server can be developed and tested separately against this interface (Section 3.2.3).
+Figure 4.8 shows the components of the system and how they depend on each other, in UML 2.x component diagram notation. A dashed arrow means that one component uses another. The phone and the server meet at a single interface, the server API over HTTPS: the circle is the interface the server provides and the half circle is the application's use of it. Two components on the phone use it: the recognition client sends images, and the account and sync component sends and receives documents for signed-in users. On the server, the API routes pass images to the pipeline service and account requests to the account and document service, which alone reads and writes the PostgreSQL database. All other interaction stays inside one side, so the application and the server can be developed and tested separately against this interface (Section 3.2.3).
 
 ![Figure 4.8: Component diagram of the system](figures/component.png)
 
@@ -398,7 +431,7 @@ Figure 4.8 shows the components of the system and how they depend on each other,
 
 ### 4.6.6 Deployment Architecture
 
-Figure 4.9 shows where each part runs, in UML 2.x deployment diagram notation. The application and its SQLite database run on the user's phone. The backend runs in a Python environment with the Uvicorn web server, together with the trained model weights and the resources of the correction module. During development and testing the server is a team laptop on the same network as the test phones. Later, so that people outside the team can try the system, the same backend is moved to a free hosting service. The two devices communicate only over HTTPS, through Wi-Fi or mobile data. On the laptop, HTTPS uses a certificate made for testing.
+Figure 4.9 shows where each part runs, in UML 2.x deployment diagram notation. The application and its SQLite database run on the user's phone. The backend runs in a Python environment with the Uvicorn web server, together with the trained model weights and the resources of the correction module. The PostgreSQL database server runs on the same machine. During development and testing the server is a team laptop on the same network as the test phones. Later, so that people outside the team can try the system, the same backend is moved to a free hosting service. The two devices communicate only over HTTPS, through Wi-Fi or mobile data. On the laptop, HTTPS uses a certificate made for testing.
 
 ![Figure 4.9: Deployment diagram of the system](figures/deployment.png)
 
@@ -410,19 +443,79 @@ The models are trained separately on Google Colab (Section 3.5.4) and copied to 
 
 ### 4.7.1 Database Design Overview
 
-[TO WRITE]
+The system has two databases with different jobs. A SQLite database on each phone holds the user's saved documents, the photographs waiting for a connection, and the application's settings. Every user has it, with or without an account, so saved documents can be opened, edited and exported without a connection (NFR-07). A PostgreSQL database on the server holds the accounts and a backup copy of the documents of users who sign in (FR-19, FR-20). Recognition uses neither database: images are never stored in a database, and the server deletes them after each request (FR-17).
+
+SQLite was chosen for the phone because it is a single file inside the application, needs no separate server, and is supported in Flutter through the sqflite package. Storing documents as plain files was rejected because searching and listing them (FR-12, FR-13) would mean reading every file. PostgreSQL was kept for the server, as the proposal plans, because it enforces the link between accounts and their documents, supports deleting an account together with all its documents in one step (FR-21), and is free to run on a team laptop and on free hosting services.
+
+The two databases are linked through the document identifier. Each document gets a random universally unique identifier (UUID) when it is first saved on the phone, and keeps the same identifier on the server. When the user is signed in, the application sends the documents changed since the last synchronization and receives those changed on other phones (UC-11). When the same document was changed on two phones, the version with the later updated_at time is kept. A deleted document is not removed at once but marked with is_deleted, so the deletion also reaches the user's other phones. The server removes marked documents permanently after 30 days.
 
 ### 4.7.2 Entity Relationship Diagram
 
-[TO WRITE]
+Figure 4.10 shows the entities of both databases in crow's foot notation. Each box is a table, PK marks the primary key and FK the foreign key. The line between users and documents on the server means that each document belongs to exactly one user and a user owns zero or more documents. The dashed arrow is not a database relationship: it shows that a document on the phone and its backup on the server share the same identifier.
+
+![Figure 4.10: Entity relationship diagram of the phone and server databases](figures/erd.png)
+
+**Figure 4.10:** Entity relationship diagram of the phone and server databases
 
 ### 4.7.3 Database Tables and Relationships
 
-[TO WRITE]
+Table 4.21 lists the tables, what each holds and how they relate. The tables are in third normal form: each field depends only on the key of its table, and no fact is stored twice within one database. The only repeated data is the backup copy of a document on the server, which is intended. A document is stored as one text, because the user reviews, edits and exports it as a whole; when several pages are combined into one document (FR-16), their texts are joined in page order and page_count records how many pages it has.
+
+**Table 4.21:** Tables of the two databases
+
+| Table | Database | Holds | Relationships and rules |
+| --- | --- | --- | --- |
+| documents | SQLite (phone) | Each saved document: title, text, number of pages, times, and whether it was deleted or synchronized | None on the phone; same id as the server copy |
+| pending_images | SQLite (phone) | Each photograph waiting to be recognized while there is no connection (FR-15) | None; the row and its image file are deleted once a result returns |
+| settings | SQLite (phone) | Interface language, the email of the signed-in account and the time of the last synchronization | None |
+| users | PostgreSQL (server) | One row per account: email and password hash | One user owns zero or more documents |
+| documents | PostgreSQL (server) | The backup copy of each document of a signed-in user | user_id references users; deleting a user deletes the user's documents (ON DELETE CASCADE, FR-21) |
+
+The sign-in token is not stored in either database. It is kept in the phone's secure storage (Section 4.11.1), so it is not exposed if the database file is copied. The photographs waiting in pending_images are stored as files in the application's private folder, and the table holds only their paths.
+
+The server database has two indexes beyond the primary keys: a unique index on users.email, so one email address cannot have two accounts, and an index on documents (user_id, updated_at), so the documents of one user changed since a given time (GET /documents) are found without reading the whole table. On the phone, the documents list is sorted by updated_at, and the search in FR-13 matches words in title and body_text. If this search proves too slow for a large number of documents, SQLite's full-text search (FTS5) will be tested with Amharic text.
 
 ### 4.7.4 Data Dictionary
 
-[TO WRITE]
+Tables 4.22 and 4.23 define every field. Times are stored in Coordinated Universal Time (UTC): as ISO 8601 text in SQLite, which has no date type, and as timestamp with time zone in PostgreSQL. All text is stored in UTF-8, which covers the Ethiopic script.
+
+**Table 4.22:** Data dictionary of the phone database (SQLite)
+
+| Table | Field | Type | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| documents | id | TEXT | Primary key | UUID created when the document is first saved |
+| documents | title | TEXT | Not null | Title given by the user; suggested from the first line of text |
+| documents | body_text | TEXT | Not null | The reviewed Amharic text of all pages |
+| documents | page_count | INTEGER | Not null, at least 1 | Number of pages combined in the document |
+| documents | created_at | TEXT | Not null | Time the document was first saved |
+| documents | updated_at | TEXT | Not null | Time of the last change; used to settle conflicts |
+| documents | is_deleted | INTEGER | 0 or 1, default 0 | 1 when the user deleted the document but the deletion is not yet synchronized |
+| documents | synced_at | TEXT | Null allowed | Time of the last successful backup; null if never backed up |
+| pending_images | id | INTEGER | Primary key, auto-increment | Number of the waiting photograph |
+| pending_images | file_path | TEXT | Not null | Path of the image file in the application's private folder |
+| pending_images | captured_at | TEXT | Not null | Time the photograph was taken or chosen |
+| pending_images | attempts | INTEGER | Not null, default 0 | Number of times sending has been tried |
+| pending_images | status | TEXT | waiting, sending or failed | Current state of the photograph in the queue |
+| settings | key | TEXT | Primary key | Name of the setting: language, account_email or last_sync_at |
+| settings | value | TEXT | Null allowed | Value of the setting, such as am or en for the language |
+
+**Table 4.23:** Data dictionary of the server database (PostgreSQL)
+
+| Table | Field | Type | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| users | id | UUID | Primary key | Identifier of the account |
+| users | email | VARCHAR(254) | Not null, unique, stored in lower case | Email address used to sign in |
+| users | password_hash | VARCHAR(60) | Not null | bcrypt hash of the password; the password itself is never stored |
+| users | created_at | TIMESTAMPTZ | Not null | Time the account was created |
+| users | last_login_at | TIMESTAMPTZ | Null allowed | Time of the last successful sign-in |
+| documents | id | UUID | Primary key | Same identifier as the document on the phone |
+| documents | user_id | UUID | Not null, foreign key to users.id, ON DELETE CASCADE | Account that owns the document |
+| documents | title | TEXT | Not null | Title of the document |
+| documents | body_text | TEXT | Not null | Text of the document |
+| documents | page_count | INTEGER | Not null, at least 1 | Number of pages combined in the document |
+| documents | created_at | TIMESTAMPTZ | Not null | Time the document was first saved on a phone |
+| documents | updated_at | TIMESTAMPTZ | Not null | Time of the last change on any phone |
+| documents | is_deleted | BOOLEAN | Not null, default false | True when deleted on a phone; the row is removed after 30 days |
 
 ## 4.8 Handwritten Text Recognition Model Design
 
@@ -486,7 +579,9 @@ The models are trained separately on Google Colab (Section 3.5.4) and copied to 
 
 ### 4.11.1 User Authentication and Access Control, if applicable
 
-The system has no user accounts, because most survey respondents preferred not to create one (Section 4.3.1). No sign-in, passwords or personal profiles are stored. Saved documents stay on the user's phone, protected by the phone's own lock, and the server keeps nothing that is linked to a person.
+Accounts are optional (Section 4.3.1), so authentication applies only to the backup of documents. Recognition is open to every user without signing in, and the server keeps nothing from a recognition request.
+
+An account is identified by an email address and protected by a password of at least eight characters. The server never stores the password itself: it stores a salted hash made with bcrypt, a hashing method designed to be slow so that stolen hashes are hard to reverse. After a correct sign-in, the server returns a signed token (a JSON Web Token) that expires after a set time [TEAM: e.g. 7 days]. The application keeps the token in the phone's secure storage (Keychain on iOS, Keystore on Android) and sends it with each document request. Access control is by ownership: every document belongs to one account, and the server returns, changes or deletes a document only for the account that owns it. There are no administrator accounts in the application. Repeated failed sign-ins from the same address are slowed down to resist password guessing. Without an account, saved documents stay only on the phone, protected by the phone's own lock.
 
 ### 4.11.2 Image and Document Storage Security
 
