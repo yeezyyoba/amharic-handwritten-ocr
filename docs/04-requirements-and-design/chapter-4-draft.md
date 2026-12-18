@@ -360,7 +360,7 @@ The recognition model reads one line of text at a time, because both training da
 | --- | --- | --- |
 | 1 | Check and prepare the page | The server checks the file (Section 4.6.3), converts the image to grayscale, reduces noise and separates the ink from the paper (binarization); Section 4.8.2 gives the details. |
 | 2 | Straighten the page | The page is rotated by small angles, from −5° to +5° in steps of 0.5°. For each angle, the amount of ink in each pixel row is counted (the horizontal projection profile). The angle that gives the sharpest difference between rows of text and the gaps between them is kept. |
-| 3 | Find the gaps in strips | The page is cut into vertical strips [TEAM: e.g. 8, tuned on sample pages], and the projection profile is computed for each strip on its own. The low points of each profile are the candidate gaps between lines. |
+| 3 | Find the gaps in strips | The page is cut into vertical strips, 8 to start with, and the projection profile is computed for each strip on its own. The low points of each profile are the candidate gaps between lines. |
 | 4 | Join the gaps across the page | Each gap is joined to the nearest gap at a similar height in the neighbouring strip, giving a separating path across the page for each pair of lines. Because each strip has its own gaps, the path can follow a line that slopes or curves. |
 | 5 | Separate touching lines | Where two lines touch and a strip has no clear gap, the separating path is found as the route through the area between the two lines that crosses the least ink, so that it goes around letters instead of cutting through them. |
 | 6 | Cut out the lines | The area between two neighbouring paths becomes one line image. It is trimmed to its ink, padded and scaled to the input height of the model, keeping its proportions. The lines are numbered from top to bottom. |
@@ -370,7 +370,7 @@ The recognition model reads one line of text at a time, because both training da
 
 The projection profile was chosen because it is simple, fast, needs no training data and suits text written in horizontal lines (assumption A2). On its own, it fails on handwriting, where lines often slope, curve or touch. Steps 2, 4 and 5 are added for these three problems. Two other methods were considered. Grouping connected pieces of ink into lines copes with some slope, but the separate marks of Ethiopic characters and touching lines make the grouping unreliable. A trained text-line detector is the most robust, but it needs pages labelled with their lines, which neither dataset provides, and more computing time than the server and constraint C4 allow.
 
-Because the datasets contain single lines only, they cannot be used to test line division. The group will photograph a small set of handwritten pages [TEAM: number of pages and writers] and count, for each page, the lines that were divided correctly. When line division fails, the user can still crop the image or retake the photograph (FR-03, FR-04). This method is the group's current choice and will be confirmed when it is tested on these pages [TEAM: confirm with the group].
+Because the datasets contain single lines only, they cannot be used to test line division. The group will photograph 20 handwritten pages, two from each of 10 different writers, and count, for each page, the lines that were divided correctly. Ten writers give a range of slant, spacing and touching lines, two pages each show whether the method works consistently for the same writer, and 20 pages give a few hundred lines, enough to report a reliable percentage. These pages are used only to test line division, never to train the model. The number of strips and the other settings of line division are tuned on 4 separate practice pages, not on the 20 test pages, and then fixed before the test, so that the reported result is not made to look better than it is. When line division fails, the user can still crop the image or retake the photograph (FR-03, FR-04). This method is the group's current choice and will be confirmed when it is tested on these pages [TEAM: confirm with the group].
 
 
 ## 4.6 Proposed System Architecture
@@ -687,15 +687,107 @@ An account is identified by an email address and protected by a password of at l
 
 ### 4.11.2 Image and Document Storage Security
 
-[TO WRITE]
+The system handles two kinds of user data: page photographs and the text of saved documents. Each is protected where it is stored and while it travels.
+
+**Photographs.** A photograph taken in the application is kept in the application's private folder, which other applications cannot read; it is not added to the phone's gallery unless the user chooses to. A photograph waiting for a connection stays in that folder and is deleted once its result has arrived (Section 4.7.3). On the server, the upload is held in memory or in a temporary file with a random name, and is deleted when the request ends, including when the request fails (FR-17). The server's logs record the time, the endpoint and the result code of each request, but never the image or the recognized text. Uploaded photographs are never used to train or improve the model.
+
+**Documents on the phone.** The SQLite database is stored in the application's private storage, where the operating system keeps other applications out, and both Android and iOS encrypt this storage when the phone is locked with a PIN, pattern or password. The database itself is not encrypted again; adding an encrypted database (for example SQLCipher) was considered but left out, because the phone's own protection already covers this case and a second layer would add the work and risk of managing encryption keys.
+
+**Documents on the server.** The PostgreSQL server accepts connections only from the backend on the same machine, not from the internet. The backend connects with its own database user, which can read and write only the application's tables. The database password is kept in an environment variable on the server, never in the repository. All queries pass values as parameters, never by joining text into the query, which prevents SQL injection. Each document request is checked against the owner of the document (Section 4.11.1).
+
+**In transit and at the entrance.** All traffic uses HTTPS (NFR-09). The server checks each upload before processing it: the file must be a JPEG or PNG image, judged by its content and not by its name, must be at most 10 MB, and must not be larger than 4,000 pixels on its longest side, so that a small file cannot expand into a huge image in memory. This is more than enough for a phone photograph of a page. Requests from one address are limited to 25 per minute, well above what one person photographing pages needs, to protect the service from overload.
+
+Table 4.27 summarizes the main threats, taken from the OWASP lists of mobile and API risks that the guideline (Section 8.3) asks projects to consider, and the controls that address them.
+
+**Table 4.27:** Main security threats and their controls
+
+| Threat | Control in the design | Requirement |
+| --- | --- | --- |
+| Data read while travelling over the network | HTTPS for all traffic between application and server | NFR-09 |
+| Stolen or guessed passwords | Passwords of at least eight characters; bcrypt hashes only; failed sign-ins slowed down | FR-19, NFR-09 |
+| A user reading another user's documents | Every document request checked against the owner of the sign-in token | FR-20, NFR-09 |
+| Stolen sign-in or renewal token | Tokens kept in the phone's secure storage; sign-in tokens expire after 7 days; renewal tokens stored only as hashes and cancelled on sign-out, password change or account deletion | FR-19 |
+| Harmful or oversized uploads | File type checked by content; 10 MB and 4,000-pixel limits; at most 25 requests per minute from one address | NFR-09 |
+| SQL injection | Parameterized queries only | NFR-09 |
+| Database exposed to the internet | PostgreSQL reachable only from the backend; separate database user with limited rights; password outside the repository | NFR-08 |
+| Photographs kept on the server | Uploads deleted after each request, also on failure; never logged | FR-17, NFR-08 |
+| Lost or stolen phone | Documents in private storage, encrypted by the operating system when the phone is locked | NFR-08 |
+
+The security tests in Section 3.8.7 check eight of these controls, each with a simple test: that all traffic uses HTTPS; that passwords appear in the database only as hashes; that a user signed in as one account cannot open a document of another; that wrong file types, files over 10 MB and images over 4,000 pixels are rejected; that SQL typed into the email field has no effect; that the 26th request in a minute from one address is refused; that no photograph remains on the server after a request; and that the database cannot be reached from outside the server. The lost-phone case cannot be tested directly; it relies on the encryption provided by the phone's operating system.
 
 ### 4.11.3 Data Privacy and Protection
 
-[TO WRITE]
+The design collects as little personal data as it can. A user without an account gives no personal data at all. A user with an account gives only an email address, which is used to sign in and nothing else. The application has no advertising, analytics or tracking, and no data is shared with anyone outside the group. Table 4.28 lists every item of user data the system keeps, where, for how long, and who can reach it.
+
+**Table 4.28:** User data kept by the system
+
+| Data | Where it is kept | How long | Who can reach it |
+| --- | --- | --- | --- |
+| Page photograph | Phone (private folder); server only during the request | Until recognized, or until the user deletes it; on the server, until the request ends | The user; the server process, briefly |
+| Saved document text | Phone (SQLite) | Until the user deletes it | The user |
+| Backed-up document text | Server (PostgreSQL), account holders only | Until the user deletes it or the account; deleted documents removed after 30 days | The user, through the account |
+| Email address and password hash | Server (PostgreSQL) | Until the account is deleted | The system only; the password itself is never stored |
+| Renewal token hash | Server (PostgreSQL), "Remember me" only | Until sign-out, password change or account deletion | The system only |
+| Settings (language, last sync time) | Phone (SQLite) | Until the application is removed | The user |
+
+Users keep control of their data. They can delete any document, and the deletion reaches their other phones. They can delete their account, which removes it and all its documents and sessions from the server at once (FR-21). Removing the application removes everything stored on the phone. When an account is created, the notice in Table 4.29 explains what is stored and why, and the account is made only after the user ticks the box to agree. The notice is shown in the language the interface is set to.
+
+**Table 4.29:** Privacy notice shown before an account is created
+
+| Language | Notice |
+| --- | --- |
+| English | **Create an account (optional)**<br>With an account, your saved documents are backed up and you can open them on another phone. We store only your email address, your password in a protected form that cannot be read back, and the documents you save. We never keep your photos, never use your data to train the model, and never share it with anyone. You can delete any document, or your whole account, at any time in Settings; deleting the account removes everything from our server. You can keep using the app without an account.<br>☐ I agree    [Create account] |
+| Amharic | **መለያ ይፍጠሩ (አማራጭ)**<br>መለያ ካለዎት ያስቀመጧቸው ሰነዶች ምትኬ ይቀመጥላቸዋል፤ በሌላ ስልክም ሊከፍቷቸው ይችላሉ። የምናስቀምጠው የኢሜይል አድራሻዎን፣ ተመልሶ ሊነበብ በማይችል የተጠበቀ መልክ የይለፍ ቃልዎን እና የሚያስቀምጧቸውን ሰነዶች ብቻ ነው። ፎቶዎችዎን አናስቀምጥም፤ መረጃዎን ሞዴሉን ለማሰልጠን አንጠቀምበትም፤ ለማንም አናጋራም። ማንኛውንም ሰነድ ወይም መለያዎን በሙሉ በማንኛውም ጊዜ በ“ቅንብሮች” ውስጥ መሰረዝ ይችላሉ፤ መለያውን ሲሰርዙ ሁሉም መረጃ ከአገልጋያችን ይጠፋል። መተግበሪያውን ያለ መለያም መጠቀም ይችላሉ።<br>☐ እስማማለሁ    [መለያ ፍጠር] |
+
+[TEAM: a native Amharic speaker in the group to check the Amharic wording]
+
+Data collected from people during the project follows the ethics rules of the guideline (Section 15.4). The survey answers are anonymous and contain no names or contact details (Section 4.3.1). The handwritten pages photographed to test line division (Section 4.5.3) and the sessions of the usability test are collected only with the written consent of each participant. They are kept in one Google Drive folder shared only with the four group members, never through a public link. Files are named with codes such as writer_01_page_03, never with people's names, and the signed consent forms are kept in a separate subfolder, so that a photograph cannot be linked to a person by looking at it. The whole folder is deleted after the final defense. Following the guideline (Section 15.3), no personal data are entered into public AI services. Both datasets are used under their non-commercial licences (constraint C5).
 
 ## 4.12 Requirements-to-Design Traceability
 
-[TO WRITE: table from each specific objective and functional requirement to the design elements that address it]
+Tables 4.30 and 4.31 trace the objectives and requirements to the parts of the design that meet them, as the guideline (Section 7) requires. Table 4.30 links each specific objective of the proposal to the requirements and design sections that serve it. Table 4.31 links each functional requirement to its use case, the design elements that implement it, and the level at which it will be tested (Section 3.8) [TEAM: replace test levels with test case IDs once they exist]. Every functional requirement is covered by at least one design element and one test level, and no design element exists without a requirement behind it.
+
+**Table 4.30:** Traceability from specific objectives to requirements and design
+
+| Objective | Summary | Requirements | Where in the design |
+| --- | --- | --- | --- |
+| SO1 | Review the literature | – | Chapter 2; choices justified in Sections 4.5.3, 4.6.1 and 4.8.1 |
+| SO2 | Gather and analyze requirements | All FR and NFR | Sections 4.2 to 4.4; Tables 4.3 to 4.17 |
+| SO3 | Design the system | All FR and NFR | Sections 4.5 to 4.11; Figures 4.4 to 4.14 |
+| SO4 | Prepare the datasets | NFR-02 | Sections 4.8.2 and 4.8.5; Chapter 3 |
+| SO5 | Build the recognition model | FR-06, FR-07 | Sections 4.5.3 and 4.8; Figure 4.11 |
+| SO6 | Train and evaluate the models | NFR-02 | Sections 4.8.3 and 4.8.4; Chapter 3 |
+| SO7 | Analyze errors and build correction | FR-08, FR-09, NFR-03 | Section 4.9; Figure 4.13 |
+| SO8 | Build the mobile application | FR-01 to FR-04, FR-09 to FR-14, FR-16, FR-18 to FR-20, NFR-04 to NFR-07 | Sections 4.6.2, 4.7 and 4.10; Figures 4.12 to 4.14 |
+| SO9 | Integrate application and server | FR-05, FR-06, FR-15, FR-17, FR-19 to FR-21, NFR-01, NFR-08 to NFR-10 | Sections 4.6.3 to 4.6.6, 4.7 and 4.11 |
+| SO10 | Test the system | All FR and NFR | Test levels in Table 4.31; Chapter 3 |
+| SO11 | Document the project | – | This report; model card and datasheet in the repository |
+
+**Table 4.31:** Traceability from functional requirements to use cases, design and tests
+
+| FR | Use case | Design elements | Test level |
+| --- | --- | --- | --- |
+| FR-01 | UC-01 | Capture screen; camera with page guide (Figure 4.12) | System; usability |
+| FR-02 | UC-02 | Capture screen; gallery picker (Figure 4.12) | System |
+| FR-03 | UC-01, UC-02 | Adjust screen: rotate and crop (Figure 4.12) | System; usability |
+| FR-04 | UC-08 | Image check and retake warning (Figure 4.12; Table 4.18, step 7) | Unit; system |
+| FR-05 | UC-03 | Recognition client; POST /recognize; progress screen (Tables 4.19, 4.20; Figure 4.13) | Integration |
+| FR-06 | UC-03 | Line division (Section 4.5.3; Table 4.18, steps 2 to 7) | Unit; test on photographed pages |
+| FR-07 | UC-03 | CRNN+CTC recognizer (Section 4.8; Table 4.25) | Model evaluation (Section 3.8.1) |
+| FR-08 | UC-03 | Correction module (Section 4.9) | Model evaluation (Section 3.8.4) |
+| FR-09 | UC-04 | Highlighted words and suggestion panel (Figure 4.13) | System; usability |
+| FR-10 | UC-04 | Review screen editing (Figure 4.13) | System |
+| FR-11 | UC-05 | Document store; SQLite documents table (Tables 4.22, 4.23) | Unit; system |
+| FR-12 | UC-06 | Documents screen (Figure 4.14) | System |
+| FR-13 | UC-06 | Search in documents screen; search on title and body_text (Section 4.7.3) | Unit; system |
+| FR-14 | UC-07 | Export service; export panel (Table 4.19; Figure 4.14) | System |
+| FR-15 | UC-03 | Offline queue; pending_images table; waiting notice (Tables 4.19, 4.23; Figure 4.12) | Integration (network off and on) |
+| FR-16 | UC-01 | Add page on adjust screen; page_count field (Figure 4.12; Table 4.23) | System |
+| FR-17 | UC-03 | Image deleted after each request (Sections 4.6.3, 4.11.2) | Integration; security inspection |
+| FR-18 | UC-09 | Settings screen; language resources (Table 4.19; Figure 4.14) | System; review of every screen |
+| FR-19 | UC-10 | Account screen; /auth endpoints; users and sessions tables (Section 4.11.1; Tables 4.20, 4.24) | Integration; security |
+| FR-20 | UC-11 | Account and sync service; /documents endpoints; server documents table (Section 4.7.1) | Integration (two phones) |
+| FR-21 | UC-10 | DELETE /account; ON DELETE CASCADE (Tables 4.20, 4.24) | Integration; database inspection |
 
 ## References
 
